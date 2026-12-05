@@ -2,6 +2,8 @@
 
 > **A loop that doesn't converge burns money; a weak boundary corrupts a household.**
 
+**Live Interactive Incident Replay:** YOUR_RENDER_URL_HERE
+
 KitchenKernel is a lean, zero-framework Python execution core for autonomous household kitchen operations. Instead of optimizing happy-path meal recommendations, it enforces **bounded LLM spend (₹1.50/cycle cap → ₹45.00/month worst case, 0.45% of a ₹10,000/month ceiling)**, server-side catalog repricing outside the LLM, tenant-scoped isolation, deterministic post-LLM safety guards, and safe non-idempotent quick-commerce reconciliation.
 
 ---
