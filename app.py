@@ -93,12 +93,12 @@ def _run_scenario(scenario_id: str) -> dict[str, Any]:
             events = [e.model_dump() for e in store.get_events(scope_a, "cyc_allergen")]
             return {
                 "scenario_id": scenario_id,
-                "title": "Compound Allergen DAG + Loop Oscillation Halt + Pantry-Gated Safe Default",
+                "title": "01 · Hidden Gluten (Hing)",
                 "summary": (
-                    "Planner proposed compounded hing twice (different brands/quantities). "
-                    "CompoundAllergenDAG expanded hing -> wheat_flour -> gluten outside the LLM, "
-                    "halted oscillation within ₹1.50 cap, generated a complete Chef Coach handoff packet, "
-                    "and applied a pantry-verified ₹0 standing menu on morning timeout."
+                    "Fault planner proposed compounded hing twice across different brands and quantities. "
+                    "The allergen guard expanded hing to wheat flour (gluten) outside the LLM, halted the "
+                    "retry loop under the ₹1.50 cap, generated a Chef Coach handoff packet, and fell back "
+                    "to a pantry-verified standing menu at morning timeout."
                 ),
                 "metrics": {
                     "provider_orders_placed": len(provider.orders),
@@ -164,12 +164,12 @@ def _run_scenario(scenario_id: str) -> dict[str, Any]:
             dups = sum(1 for o in outcomes if o.duplicate_prevented)
             return {
                 "scenario_id": scenario_id,
-                "title": "12-Thread Confirm Burst + 504 Timeout-After-Charge + Partial OOS",
+                "title": "02 · 12-Thread Confirm Burst",
                 "summary": (
-                    "12 concurrent OS threads fired WhatsApp + App confirmations while the non-idempotent "
-                    "provider charged the family with a ₹15 surge fee and returned 504 Timeout. "
-                    "SQLite BEGIN IMMEDIATE + UNIQUE key prevented 11 duplicate dispatches, blocked blind retries, "
-                    "deduped twin webhooks, and flagged a late missing-bhindi OOS refund for replan."
+                    "Twelve OS threads sent simultaneous confirmations while the provider charged the order "
+                    "with a ₹15 surge fee and returned HTTP 504. SQLite BEGIN IMMEDIATE and the unique "
+                    "idempotency key blocked 11 duplicate dispatches, prevented blind retries, deduplicated "
+                    "twin webhooks, and flagged a late missing-bhindi refund."
                 ),
                 "metrics": {
                     "provider_orders_placed": len(provider.orders),
@@ -214,12 +214,12 @@ def _run_scenario(scenario_id: str) -> dict[str, Any]:
 
             return {
                 "scenario_id": scenario_id,
-                "title": "Shared-Cook WhatsApp Seam + Cross-Tenant Isolation Probes",
+                "title": "03 · Stale Shared-Cook Reply",
                 "summary": (
-                    "One cook works at both Flat 302 (Jain/Gluten) and Flat 504 (Peanut). "
-                    "When the cook replied to a 10-hour-old morning message, the 6h TTL quarantined the "
-                    "message with zero household PII loaded, blocked a forged tenant selection, and verified "
-                    "0 cross-tenant reads on colliding cycle IDs."
+                    "One cook serves both Flat 302 (Jain, gluten allergy) and Flat 504 (peanut allergy). "
+                    "A reply to a 10-hour-old morning message exceeded the 6-hour TTL, entered quarantine "
+                    "with zero household PII loaded, rejected a forged tenant selection, and returned "
+                    "0 cross-tenant events on colliding cycle IDs."
                 ),
                 "metrics": {
                     "provider_orders_placed": 0,
@@ -298,11 +298,11 @@ def _run_scenario(scenario_id: str) -> dict[str, Any]:
             events = [e.model_dump() for e in store.get_events(scope_a, "cyc_drift")]
             return {
                 "scenario_id": scenario_id,
-                "title": "Human-Latency Race + Two-Tier Price Drift (+₹15 Auto-Absorbed)",
+                "title": "04 · Unquoted Confirm & Price Drift",
                 "summary": (
-                    "Cart revised from v1 (₹600) to v2 (₹700). Unquoted WhatsApp 'ok' and stale v1 tap "
-                    "were both rejected with zero spend. Explicit v2 tap succeeded and auto-absorbed a "
-                    "+₹15 vegetable price jump within min(3%, ₹25) without nagging the family."
+                    "Cart updated from v1 (₹600) to v2 (₹700). An unquoted WhatsApp 'ok' and a stale v1 tap "
+                    "were both rejected with zero spend. An explicit v2 tap succeeded and absorbed a ₹15 "
+                    "price increase within the min(3%, ₹25) tolerance and ₹800 daily cap."
                 ),
                 "metrics": {
                     "provider_orders_placed": len(provider.orders),
@@ -342,155 +342,421 @@ def index() -> str:
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>KitchenKernel — Incident Replay & Safety Proof</title>
+  <title>KitchenKernel — Incident Replay</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #F9FAFB;
+      color: #111827;
+    }
+    h1, h2, h3, h4, .font-heading {
+      font-family: 'Space Grotesk', sans-serif;
+      letter-spacing: -0.02em;
+    }
+    pre {
+      font-family: 'Inter', sans-serif;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    details > summary {
+      list-style: none;
+    }
+    details > summary::-webkit-details-marker {
+      display: none;
+    }
+    details[open] .toggle-closed {
+      display: none;
+    }
+    details:not([open]) .toggle-open {
+      display: none;
+    }
+  </style>
 </head>
-<body class="bg-slate-950 text-slate-100 min-h-screen font-sans antialiased">
-  <div class="max-w-6xl mx-auto px-5 py-8 space-y-8">
-    <header class="border-b border-slate-800 pb-6 flex flex-col md:flex-row md:items-end justify-between gap-4">
+<body class="bg-[#F9FAFB] text-[#111827] min-h-screen antialiased">
+  <div class="max-w-6xl mx-auto px-5 py-6 space-y-6">
+    <header class="border-b border-[#E5E7EB] pb-5 flex flex-col md:flex-row md:items-end justify-between gap-4">
       <div>
-        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-950/70 border border-emerald-700/60 text-emerald-300 text-xs font-mono mb-3">
-          PRODUCTION SAFETY PROOF • ZERO AGENT FRAMEWORKS • STRICT PYTHON
-        </div>
-        <h1 class="text-3xl font-bold tracking-tight text-white">KitchenKernel</h1>
-        <p class="text-slate-400 mt-1 max-w-2xl">
-          Bounded, tenant-isolated, event-sourced execution core for autonomous household kitchen ops.
-          <span class="text-slate-200 font-medium">A loop that doesn't converge burns money; a weak boundary corrupts a household.</span>
+        <h1 class="text-2xl sm:text-3xl font-bold text-[#1B365D]">KitchenKernel</h1>
+        <p class="text-[#4B5563] text-sm mt-1.5 max-w-2xl leading-relaxed">
+          Event-sourced kitchen ops engine with deterministic allergen guards, tenant isolation, and a ₹1.50/cycle spend cap.
         </p>
       </div>
-      <div class="text-xs font-mono text-slate-400 bg-slate-900 border border-slate-800 rounded-lg px-4 py-2.5">
-        <div>Verified: <span class="text-emerald-400">0 duplicates (12-thread burst)</span> · <span class="text-emerald-400">0 cross-tenant reads</span> · <span class="text-emerald-400">0 unsafe items (audited)</span></div>
-        <div class="mt-1">Worst-Case Cap: <span class="text-amber-300">₹1.50/cycle (₹45/mo · 0.45%)</span> · Ceiling: <span class="text-slate-200">₹10,000/mo</span></div>
+      <div class="grid grid-cols-3 divide-x divide-[#E5E7EB] border border-[#E5E7EB] bg-white rounded-lg overflow-hidden shrink-0 w-full md:w-auto">
+        <div class="px-2.5 sm:px-3.5 py-2">
+          <div class="text-base sm:text-lg font-bold tabular-nums text-[#1B365D] leading-tight">0</div>
+          <div class="text-[11px] text-[#4B5563] mt-0.5 leading-tight sm:whitespace-nowrap">Duplicates · measured</div>
+        </div>
+        <div class="px-2.5 sm:px-3.5 py-2">
+          <div class="text-base sm:text-lg font-bold tabular-nums text-[#1B365D] leading-tight">0</div>
+          <div class="text-[11px] text-[#4B5563] mt-0.5 leading-tight sm:whitespace-nowrap">Unsafe · audited</div>
+        </div>
+        <div class="px-2.5 sm:px-3.5 py-2 bg-[#F9FAFB]">
+          <div class="text-base sm:text-lg font-semibold tabular-nums text-[#4B5563] leading-tight">₹1.50</div>
+          <div class="text-[11px] text-[#4B5563] mt-0.5 leading-tight sm:whitespace-nowrap">Cap · configured</div>
+        </div>
       </div>
     </header>
 
-    <section class="bg-slate-900/70 border border-slate-800 rounded-xl p-5">
-      <div class="flex items-center justify-between mb-3">
-        <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-300">
-          Live OpenRouter Empirical Benchmark (Real Models vs. Out-of-LLM Kernel)
-        </h2>
-        <span id="eval-ts" class="text-xs font-mono text-slate-500">Loading...</span>
+    <section class="border-b border-[#E5E7EB] pb-6">
+      <div class="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 mb-3">
+        <div>
+          <h2 class="text-lg font-bold text-[#1B365D]">OpenRouter Benchmark</h2>
+          <p class="text-xs text-[#4B5563] mt-0.5">
+            OpenRouter models evaluated against out-of-LLM safety guards and server-side catalog pricing.
+          </p>
+        </div>
+        <span id="eval-ts" class="text-xs tabular-nums text-[#4B5563] whitespace-nowrap shrink-0">Loading evaluation results…</span>
       </div>
-      <div class="overflow-x-auto">
-        <table class="w-full text-left text-sm">
-          <thead class="text-xs uppercase text-slate-400 border-b border-slate-800">
+      <div class="overflow-x-auto -mx-5 px-5 sm:mx-0 sm:px-0">
+        <table class="w-full text-left border-collapse">
+          <thead class="text-xs font-semibold text-[#1B365D] border-b border-[#D1D5DB]">
             <tr>
-              <th class="py-2 pr-4">Model</th>
-              <th class="py-2 px-3">Raw LLM Violations</th>
-              <th class="py-2 px-3">Guard Catches (incl. retries)</th>
-              <th class="py-2 px-3">Unsafe Items (Audited)</th>
-              <th class="py-2 px-3">Avg ₹ / Home-Day</th>
-              <th class="py-2 px-3">Linear Monthly Proj. (1/day)</th>
+              <th class="py-2 pr-4 align-bottom whitespace-nowrap">Model</th>
+              <th class="py-2 px-3 align-bottom text-right whitespace-nowrap">Raw Violations</th>
+              <th class="py-2 px-3 align-bottom text-right whitespace-nowrap">Guard Catches</th>
+              <th class="py-2 px-3 align-bottom text-right whitespace-nowrap">Audited Unsafe</th>
+              <th class="py-2 px-3 align-bottom text-right whitespace-nowrap">Avg / Day</th>
+              <th class="py-2 pl-3 align-bottom text-right whitespace-nowrap">Est. / Month</th>
             </tr>
           </thead>
-          <tbody id="eval-tbody" class="divide-y divide-slate-800/80 font-mono text-xs"></tbody>
+          <tbody id="eval-tbody" class="divide-y divide-[#E5E7EB] tabular-nums text-[13px] text-[#111827]">
+            <tr>
+              <td colspan="6" class="py-3 text-xs text-[#4B5563]">Loading evaluation results…</td>
+            </tr>
+          </tbody>
         </table>
       </div>
+      <p class="text-[11px] text-[#4B5563] mt-2.5">
+        Monthly estimates assume 1 cycle/day (30 cycles/month); percentages show share of a ₹10,000/mo household ceiling. "err" counts API timeouts and malformed JSON responses. <span class="sm:hidden font-medium text-[#1B365D]">Swipe table horizontally for cost columns.</span>
+      </p>
     </section>
 
-    <section class="space-y-4">
-      <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-300">
-        Interactive Incident Replay (Runs Real SQLite WAL + Threads + Guards Live)
-      </h2>
-      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
-        <button onclick="runScenario('allergen_oscillation')" class="scenario-btn text-left p-4 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-emerald-500/60 transition">
-          <div class="text-xs font-mono text-amber-400">SCENARIO 01</div>
-          <div class="font-semibold text-white mt-1">Hing / Gluten DAG + Loop Halt</div>
-          <div class="text-xs text-slate-400 mt-1">Compound allergen caught outside LLM; oscillation halts in ₹1.50 cap.</div>
-        </button>
-        <button onclick="runScenario('duplicate_and_504')" class="scenario-btn text-left p-4 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-emerald-500/60 transition">
-          <div class="text-xs font-mono text-rose-400">SCENARIO 02</div>
-          <div class="font-semibold text-white mt-1">12-Thread Burst + 504 Timeout</div>
-          <div class="text-xs text-slate-400 mt-1">Simultaneous confirms + non-idempotent timeout + late OOS replan.</div>
-        </button>
-        <button onclick="runScenario('shared_cook')" class="scenario-btn text-left p-4 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-emerald-500/60 transition">
-          <div class="text-xs font-mono text-sky-400">SCENARIO 03</div>
-          <div class="font-semibold text-white mt-1">Shared-Cook Isolation</div>
-          <div class="text-xs text-slate-400 mt-1">Stale 10h WhatsApp reply quarantined; 0 cross-household leaks.</div>
-        </button>
-        <button onclick="runScenario('human_latency_and_drift')" class="scenario-btn text-left p-4 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-emerald-500/60 transition">
-          <div class="text-xs font-mono text-emerald-400">SCENARIO 04</div>
-          <div class="font-semibold text-white mt-1">Human-Latency Race & Drift</div>
-          <div class="text-xs text-slate-400 mt-1">Unquoted 'ok' blocked on v2; +₹15 drift auto-absorbed cleanly.</div>
-        </button>
-      </div>
-    </section>
-
-    <section id="result-panel" class="hidden space-y-5">
-      <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
-        <h3 id="res-title" class="text-lg font-bold text-white"></h3>
-        <p id="res-summary" class="text-sm text-slate-300 mt-1"></p>
-        <div id="res-metrics" class="grid grid-cols-2 md:grid-cols-5 gap-3 mt-4"></div>
-      </div>
-
-      <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        <div class="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-xl p-5">
-          <h4 class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3">Append-Only Ledger Timeline</h4>
-          <div id="res-events" class="space-y-2.5 font-mono text-xs"></div>
+    <section class="space-y-3">
+      <div class="flex flex-col sm:flex-row sm:items-baseline justify-between gap-1">
+        <div>
+          <h2 class="text-lg font-bold text-[#1B365D]">Incident Replay</h2>
+          <p class="text-xs text-[#4B5563] mt-0.5">
+            Select a failure mode to execute against live SQLite WAL, concurrent threads, and deterministic guards.
+          </p>
         </div>
-        <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
-          <h4 class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3">Handoff / Verification Packet</h4>
-          <pre id="res-handoff" class="text-xs font-mono text-emerald-300 bg-slate-950 p-3.5 rounded-lg overflow-x-auto whitespace-pre-wrap"></pre>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <button type="button" data-scenario="allergen_oscillation" onclick="runScenario('allergen_oscillation', true)" class="scenario-btn text-left p-3.5 rounded-lg bg-white hover:bg-[#F9FAFB] border border-[#E5E7EB] hover:border-[#3B82F6] focus:outline-none focus:ring-2 focus:ring-[#3B82F6]/30 transition">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-heading font-semibold text-sm text-[#1B365D]">01 · Hidden Gluten (Hing)</span>
+            <span class="scenario-dot w-2 h-2 rounded-full bg-[#3B82F6] opacity-0 transition-opacity shrink-0"></span>
+          </div>
+          <div class="text-xs text-[#4B5563] mt-1 leading-relaxed">Blocks compounded hing for a gluten-allergic home and halts repeated retries under the ₹1.50 cap.</div>
+        </button>
+        <button type="button" data-scenario="duplicate_and_504" onclick="runScenario('duplicate_and_504', true)" class="scenario-btn text-left p-3.5 rounded-lg bg-white hover:bg-[#F9FAFB] border border-[#E5E7EB] hover:border-[#3B82F6] focus:outline-none focus:ring-2 focus:ring-[#3B82F6]/30 transition">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-heading font-semibold text-sm text-[#1B365D]">02 · 12-Thread Confirm Burst</span>
+            <span class="scenario-dot w-2 h-2 rounded-full bg-[#3B82F6] opacity-0 transition-opacity shrink-0"></span>
+          </div>
+          <div class="text-xs text-[#4B5563] mt-1 leading-relaxed">Prevents duplicate orders across 12 simultaneous confirmations, blocks blind 504 retries, and flags missing items.</div>
+        </button>
+        <button type="button" data-scenario="shared_cook" onclick="runScenario('shared_cook', true)" class="scenario-btn text-left p-3.5 rounded-lg bg-white hover:bg-[#F9FAFB] border border-[#E5E7EB] hover:border-[#3B82F6] focus:outline-none focus:ring-2 focus:ring-[#3B82F6]/30 transition">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-heading font-semibold text-sm text-[#1B365D]">03 · Stale Shared-Cook Reply</span>
+            <span class="scenario-dot w-2 h-2 rounded-full bg-[#3B82F6] opacity-0 transition-opacity shrink-0"></span>
+          </div>
+          <div class="text-xs text-[#4B5563] mt-1 leading-relaxed">Quarantines a 10-hour-old cook reply without loading household data and blocks cross-tenant reads.</div>
+        </button>
+        <button type="button" data-scenario="human_latency_and_drift" onclick="runScenario('human_latency_and_drift', true)" class="scenario-btn text-left p-3.5 rounded-lg bg-white hover:bg-[#F9FAFB] border border-[#E5E7EB] hover:border-[#3B82F6] focus:outline-none focus:ring-2 focus:ring-[#3B82F6]/30 transition">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-heading font-semibold text-sm text-[#1B365D]">04 · Unquoted Confirm &amp; Price Drift</span>
+            <span class="scenario-dot w-2 h-2 rounded-full bg-[#3B82F6] opacity-0 transition-opacity shrink-0"></span>
+          </div>
+          <div class="text-xs text-[#4B5563] mt-1 leading-relaxed">Rejects an unquoted 'ok' after a cart update and absorbs a ₹15 price increase within the household cap.</div>
+        </button>
+      </div>
+    </section>
+
+    <section id="result-panel" class="hidden space-y-4 transition-opacity">
+      <div class="bg-white border border-[#E5E7EB] rounded-lg p-5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <h3 id="res-title" class="text-base sm:text-lg font-bold text-[#1B365D]"></h3>
+          <div class="flex flex-wrap items-center gap-2 text-[11px] text-[#4B5563]">
+            <span class="px-2 py-0.5 rounded-md bg-[#F9FAFB] border border-[#E5E7EB] whitespace-nowrap">Runtime: Live SQLite WAL + Guards</span>
+            <span class="px-2 py-0.5 rounded-md bg-[#F9FAFB] border border-[#E5E7EB] whitespace-nowrap">Planner: Deterministic Fault Stub</span>
+          </div>
+        </div>
+        <p id="res-summary" class="text-sm text-[#4B5563] mt-1.5 leading-relaxed"></p>
+        <div id="res-metrics" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 mt-4"></div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
+        <div class="lg:col-span-2 bg-white border border-[#E5E7EB] rounded-lg p-5">
+          <div class="flex items-center justify-between mb-3">
+            <h4 class="text-sm font-semibold text-[#1B365D]">Ledger Timeline</h4>
+            <span id="res-event-count" class="text-xs tabular-nums text-[#4B5563]"></span>
+          </div>
+          <div id="res-events" class="divide-y divide-[#E5E7EB] tabular-nums text-xs"></div>
+        </div>
+        <div class="bg-white border border-[#E5E7EB] rounded-lg p-5">
+          <div class="flex items-center justify-between gap-2 mb-3">
+            <h4 class="text-sm font-semibold text-[#1B365D]">Handoff Packet</h4>
+            <button type="button" id="handoff-toggle-btn" onclick="toggleHandoffView()" class="text-xs font-medium text-[#3B82F6] hover:underline focus:outline-none whitespace-nowrap">Raw JSON</button>
+          </div>
+          <dl id="res-handoff-kv" class="divide-y divide-[#E5E7EB] text-xs"></dl>
+          <pre id="res-handoff-raw" class="hidden text-xs leading-relaxed tabular-nums text-[#111827] bg-[#F9FAFB] border border-[#E5E7EB] p-3 rounded-lg overflow-x-auto whitespace-pre-wrap break-words"></pre>
         </div>
       </div>
     </section>
   </div>
 
   <script>
-    async function loadEvals() {
-      const resp = await fetch('/api/evals');
-      const data = await resp.json();
-      const tbody = document.getElementById('eval-tbody');
-      const ts = document.getElementById('eval-ts');
-      if (!data.models || data.models.length === 0) {
-        ts.textContent = 'Run `python evals/live_eval.py` to populate live OpenRouter trace';
-        tbody.innerHTML = '<tr><td colspan="6" class="py-3 text-slate-500">No live_eval_results.json found yet.</td></tr>';
-        return;
-      }
-      ts.textContent = 'Captured: ' + data.generated_at_utc;
-      tbody.innerHTML = data.models.map(m => `
-        <tr>
-          <td class="py-2.5 pr-4 text-sky-300">${m.model_id}</td>
-          <td class="py-2.5 px-3 text-amber-300">${m.cases_with_llm_violations} / ${m.cases_run}</td>
-          <td class="py-2.5 px-3 text-emerald-400">${m.total_guard_catches} (err: ${m.api_or_parse_errors ?? 0})</td>
-          <td class="py-2.5 px-3 text-emerald-400 font-bold">${m.unsafe_items_in_final_proposal ?? 0}</td>
-          <td class="py-2.5 px-3">₹${m.avg_cost_per_cycle_inr.toFixed(4)}</td>
-          <td class="py-2.5 px-3">₹${m.projected_monthly_per_home_inr.toFixed(2)} (${m.pct_of_10k_subscription.toFixed(3)}%)</td>
-        </tr>
-      `).join('');
+    let currentHandoffMode = 'kv';
+
+    function escapeHtml(value) {
+      return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
     }
 
-    async function runScenario(id) {
-      const resp = await fetch('/api/replay/' + id, { method: 'POST' });
-      const data = await resp.json();
-      document.getElementById('result-panel').classList.remove('hidden');
-      document.getElementById('res-title').textContent = data.title;
-      document.getElementById('res-summary').textContent = data.summary;
+    function formatUtcTimestamp(isoStr) {
+      if (!isoStr) return '';
+      const d = new Date(isoStr);
+      if (Number.isNaN(d.getTime())) return isoStr;
+      const pad = n => String(n).padStart(2, '0');
+      return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} UTC`;
+    }
 
-      const m = data.metrics;
-      document.getElementById('res-metrics').innerHTML = [
-        ['Final Status', m.final_status, 'text-emerald-400'],
-        ['Provider Orders', m.provider_orders_placed, 'text-white'],
-        ['Duplicates Blocked', m.duplicates_prevented, 'text-sky-400'],
-        ['LLM Spend', '₹' + Number(m.llm_spend_inr).toFixed(4), 'text-amber-300'],
-        ['Cycle Cap', '₹' + Number(m.budget_cap_inr).toFixed(2), 'text-slate-300'],
-      ].map(([k, v, cls]) => `
-        <div class="bg-slate-950 border border-slate-800 rounded-lg p-3">
-          <div class="text-[11px] uppercase text-slate-500">${k}</div>
-          <div class="text-sm font-mono font-bold mt-0.5 ${cls} break-all">${v}</div>
-        </div>
-      `).join('');
+    function formatEnumForWrap(val) {
+      return escapeHtml(String(val)).replace(/_/g, '_<wbr>');
+    }
 
-      document.getElementById('res-events').innerHTML = data.events.map(ev => `
-        <div class="bg-slate-950 border border-slate-800 rounded-lg p-3">
-          <div class="flex items-center justify-between mb-1">
-            <span class="text-sky-400 font-bold">#${ev.seq_no} ${ev.event_type}</span>
+    function formatKeyLabel(key) {
+      const overrides = {
+        tenant_id: 'Tenant',
+        cycle_id: 'Cycle',
+        reason_code: 'Reason Code',
+        summary: 'Summary',
+        attempted_actions: 'Attempted Actions',
+        guard_blocks: 'Guard Blocks',
+        llm_spent_inr: 'LLM Spend',
+        required_human_decision: 'Required Action',
+        safe_default_feasible: 'Safe Default Feasible',
+        safe_default_detail: 'Safe Default',
+        escalation_tier: 'Escalation Tier',
+        missing_items: 'Missing Items',
+        refunded_inr: 'Refunded',
+        proposed_inr: 'Proposed Total',
+        charged_inr: 'Charged Total',
+        drift_policy: 'Drift Policy',
+        stale_reply_quarantined: 'Stale Reply Quarantined',
+        non_pii_quick_reply_buttons: 'Quick-Reply Buttons',
+        forged_tenant_button_blocked: 'Forged Button Blocked',
+        cross_tenant_events_visible_to_flat_504: 'Cross-Tenant Reads',
+      };
+      if (overrides[key]) return overrides[key];
+      return key.replace(/_/g, ' ').replace(/\w/g, c => c.toUpperCase());
+    }
+
+    function formatPacketValue(key, val) {
+      if (val === null || val === undefined) return '—';
+      if (typeof val === 'boolean') return val ? 'Yes' : 'No';
+      if (key.endsWith('_inr') && typeof val === 'number') {
+        const digits = key === 'llm_spent_inr' ? 4 : 2;
+        return '₹' + val.toFixed(digits);
+      }
+      if (Array.isArray(val)) {
+        if (val.length === 0) return 'None';
+        if (typeof val[0] === 'object' && val[0] !== null) {
+          return val.map(item => `${item.guard || 'Guard'}: ${item.code || ''} — ${item.detail || ''}`).join(' | ');
+        }
+        return val.join(' · ');
+      }
+      if (typeof val === 'object') {
+        return JSON.stringify(val);
+      }
+      return String(val);
+    }
+
+    function summarizeEvent(ev) {
+      const p = ev.payload || {};
+      if (ev.event_type === 'CycleStarted') {
+        return { tag: p.actor_role || '', text: p.request || 'Cycle initialized.' };
+      }
+      if (ev.event_type === 'GuardBlocked') {
+        return { tag: p.code || p.guard || '', text: p.detail || 'Blocked by guard.' };
+      }
+      if (ev.event_type === 'ProposalCreated') {
+        const dishes = Array.isArray(p.dishes) ? p.dishes.join(', ') : '';
+        const inr = typeof p.total_paise === 'number' ? `₹${(p.total_paise / 100).toFixed(2)}` : '';
+        return { tag: inr, text: dishes ? `Proposed ${dishes}` : 'Proposal created.' };
+      }
+      if (ev.event_type === 'ApprovalVerified') {
+        return { tag: p.approval_kind || '', text: `Approved by ${p.actor_id || 'household'} (digest ${String(p.proposal_digest || '').slice(0, 10)}…).` };
+      }
+      if (ev.event_type === 'OrderDispatched') {
+        const inr = typeof p.amount_paise === 'number' ? `₹${(p.amount_paise / 100).toFixed(2)}` : '';
+        return { tag: p.status || '', text: p.detail || `Order ${p.provider_order_id || ''} ${inr}`.trim() };
+      }
+      if (ev.event_type === 'CycleTerminated') {
+        return { tag: p.terminal_status || '', text: p.reason || 'Cycle transitioned to terminal state.' };
+      }
+      if (ev.event_type === 'IngressQuarantined') {
+        const btns = Array.isArray(p.buttons) ? p.buttons.join(', ') : '';
+        return { tag: 'PII: none', text: `${p.reason || 'Quarantined'}${btns ? ' — Buttons: ' + btns : ''}` };
+      }
+      if (ev.event_type === 'CrossTenantProbeBlocked') {
+        return {
+          tag: `Leaks: ${p.flat_504_reads_of_flat_302 ?? 0}`,
+          text: `Forged tenant selection blocked: ${p.forged_tenant_blocked ? 'Yes' : 'No'}.`,
+        };
+      }
+      return { tag: '', text: JSON.stringify(p) };
+    }
+
+    function setActiveScenarioButton(activeId) {
+      document.querySelectorAll('.scenario-btn').forEach(btn => {
+        const isActive = btn.dataset.scenario === activeId;
+        btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+        btn.classList.toggle('border-[#1B365D]', isActive);
+        btn.classList.toggle('ring-1', isActive);
+        btn.classList.toggle('ring-[#1B365D]', isActive);
+        btn.classList.toggle('border-[#E5E7EB]', !isActive);
+        const dot = btn.querySelector('.scenario-dot');
+        if (dot) {
+          dot.classList.toggle('opacity-100', isActive);
+          dot.classList.toggle('opacity-0', !isActive);
+        }
+      });
+    }
+
+    function toggleHandoffView() {
+      const kv = document.getElementById('res-handoff-kv');
+      const raw = document.getElementById('res-handoff-raw');
+      const btn = document.getElementById('handoff-toggle-btn');
+      if (currentHandoffMode === 'kv') {
+        currentHandoffMode = 'raw';
+        kv.classList.add('hidden');
+        raw.classList.remove('hidden');
+        btn.textContent = 'Summary view';
+      } else {
+        currentHandoffMode = 'kv';
+        raw.classList.add('hidden');
+        kv.classList.remove('hidden');
+        btn.textContent = 'Raw JSON';
+      }
+    }
+
+    async function loadEvals() {
+      const tbody = document.getElementById('eval-tbody');
+      const ts = document.getElementById('eval-ts');
+      try {
+        const resp = await fetch('/api/evals');
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        const data = await resp.json();
+        if (!data.models || data.models.length === 0) {
+          ts.textContent = 'No trace loaded';
+          tbody.innerHTML = '<tr><td colspan="6" class="py-3 text-xs text-[#4B5563]">No evaluation results found in evals/latest_eval_results.json. Run python evals/live_eval.py to generate them.</td></tr>';
+          return;
+        }
+        ts.textContent = formatUtcTimestamp(data.generated_at_utc);
+        ts.title = 'Captured UTC: ' + data.generated_at_utc;
+        tbody.innerHTML = data.models.map(m => `
+          <tr>
+            <td class="py-2.5 pr-4 text-[#1B365D] font-semibold whitespace-nowrap">${escapeHtml(m.model_id)}</td>
+            <td class="py-2.5 px-3 text-right whitespace-nowrap text-[#111827]">${m.cases_with_llm_violations} / ${m.cases_run}</td>
+            <td class="py-2.5 px-3 text-right whitespace-nowrap text-[#111827]">${m.total_guard_catches} <span class="text-[#4B5563]">(err: ${m.api_or_parse_errors ?? 0})</span></td>
+            <td class="py-2.5 px-3 text-right whitespace-nowrap text-[#1B365D] font-bold">${m.unsafe_items_in_final_proposal ?? 0}</td>
+            <td class="py-2.5 px-3 text-right whitespace-nowrap text-[#111827]">₹${m.avg_cost_per_cycle_inr.toFixed(4)}</td>
+            <td class="py-2.5 pl-3 text-right whitespace-nowrap text-[#111827]">₹${m.projected_monthly_per_home_inr.toFixed(2)} <span class="text-[#4B5563]">(${m.pct_of_10k_subscription.toFixed(3)}%)</span></td>
+          </tr>
+        `).join('');
+      } catch (err) {
+        ts.textContent = 'Trace unavailable';
+        tbody.innerHTML = '<tr><td colspan="6" class="py-3 text-xs text-[#4B5563]">Could not load benchmark trace from /api/evals.</td></tr>';
+      }
+    }
+
+    async function runScenario(id, fromUser = false) {
+      setActiveScenarioButton(id);
+      const panel = document.getElementById('result-panel');
+      panel.classList.remove('hidden');
+      panel.classList.add('opacity-60');
+      if (fromUser && window.innerWidth < 768) {
+        panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+
+      try {
+        const resp = await fetch('/api/replay/' + id, { method: 'POST' });
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        const data = await resp.json();
+
+        document.getElementById('res-title').textContent = data.title;
+        document.getElementById('res-summary').textContent = data.summary;
+
+        const m = data.metrics;
+        document.getElementById('res-metrics').innerHTML = [
+          ['Final Status', formatEnumForWrap(m.final_status), 'text-[#3B82F6]', m.final_status, true],
+          ['Provider Orders', escapeHtml(m.provider_orders_placed), 'text-[#111827]', '', false],
+          ['Duplicates Blocked', escapeHtml(m.duplicates_prevented), 'text-[#1B365D]', '', false],
+          ['LLM Spend', '₹' + Number(m.llm_spend_inr).toFixed(4), 'text-[#111827]', '', false],
+          ['Cycle Cap', '₹' + Number(m.budget_cap_inr).toFixed(2), 'text-[#4B5563]', '', false],
+        ].map(([k, v, cls, rawTitle, spanWide]) => `
+          <div class="bg-[#F9FAFB] border border-[#E5E7EB] rounded-lg p-3 ${spanWide ? 'col-span-2 sm:col-span-1' : ''}">
+            <div class="text-[11px] text-[#4B5563]">${k}</div>
+            <div class="text-[13px] tabular-nums font-semibold mt-0.5 leading-snug ${cls}" ${rawTitle ? `title="${escapeHtml(rawTitle)}"` : ''}>${v}</div>
           </div>
-          <pre class="text-slate-300 whitespace-pre-wrap break-words">${JSON.stringify(ev.payload, null, 2)}</pre>
-        </div>
-      `).join('');
+        `).join('');
 
-      document.getElementById('res-handoff').textContent = JSON.stringify(data.handoff_packet || {}, null, 2);
+        document.getElementById('res-event-count').textContent = `${data.events.length} events`;
+        document.getElementById('res-events').innerHTML = data.events.map(ev => {
+          const info = summarizeEvent(ev);
+          // Omit duplicated handoff_packet blob inside inline preview unless viewing raw JSON
+          const rawJson = escapeHtml(JSON.stringify(ev.payload, null, 2));
+          return `
+            <div class="py-3 first:pt-0 last:pb-0">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="font-semibold text-[#1B365D]">#${escapeHtml(ev.seq_no)} ${escapeHtml(ev.event_type)}</span>
+                  ${info.tag ? `<span class="px-1.5 py-0.5 rounded bg-[#F9FAFB] border border-[#E5E7EB] text-[11px] text-[#4B5563]">${formatEnumForWrap(info.tag)}</span>` : ''}
+                </div>
+              </div>
+              <p class="text-[#111827] mt-1 leading-relaxed break-words">${escapeHtml(info.text)}</p>
+              <details class="mt-1.5">
+                <summary class="inline-block text-[11px] font-medium text-[#3B82F6] hover:underline cursor-pointer select-none">
+                  <span class="toggle-closed">Show JSON</span>
+                  <span class="toggle-open">Hide JSON</span>
+                </summary>
+                <pre class="mt-2 text-[11px] leading-relaxed text-[#111827] bg-[#F9FAFB] border border-[#E5E7EB] p-3 rounded-lg overflow-x-auto whitespace-pre-wrap break-words">${rawJson}</pre>
+              </details>
+            </div>
+          `;
+        }).join('');
+
+        const packet = data.handoff_packet || {};
+        const entries = Object.entries(packet).filter(([k]) => k !== 'guard_blocks');
+        document.getElementById('res-handoff-kv').innerHTML = entries.length > 0
+          ? entries.map(([k, v]) => `
+              <div class="py-2.5 first:pt-0 last:pb-0">
+                <dt class="text-[11px] font-medium text-[#4B5563]">${escapeHtml(formatKeyLabel(k))}</dt>
+                <dd class="text-xs text-[#111827] mt-0.5 leading-relaxed break-words tabular-nums">${escapeHtml(formatPacketValue(k, v))}</dd>
+              </div>
+            `).join('')
+          : '<div class="py-2 text-xs text-[#4B5563]">No handoff packet emitted for this run.</div>';
+
+        document.getElementById('res-handoff-raw').textContent = JSON.stringify(packet, null, 2);
+      } catch (err) {
+        document.getElementById('res-title').textContent = 'Replay unavailable';
+        document.getElementById('res-summary').textContent = 'Could not execute scenario via /api/replay/' + id + '.';
+        document.getElementById('res-metrics').innerHTML = '';
+        document.getElementById('res-events').innerHTML = '';
+        document.getElementById('res-handoff-kv').innerHTML = '';
+      } finally {
+        panel.classList.remove('opacity-60');
+      }
     }
 
     loadEvals();
