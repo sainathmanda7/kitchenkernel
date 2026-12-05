@@ -2,7 +2,7 @@
 
 Deterministic Python execution core with a FastAPI incident-replay interface for autonomous household meal planning and grocery ordering. Built without agent orchestration frameworks (Pydantic schemas, raw `httpx` OpenRouter client, SQLite WAL append-only ledger), it isolates probabilistic LLM planning from server-side catalog pricing, safety validation, approval checks, and non-idempotent order reconciliation.
 
-**Deployed Incident Replay UI:** https://kitchenkernel-replay.onrender.com/
+**Deployed Incident Replay UI:** [https://kitchenkernel-replay.onrender.com/](https://kitchenkernel-replay.onrender.com/)
 
 ---
 
@@ -36,7 +36,20 @@ flowchart TB
         REC -->|"Single Atomic Dispatch"| QC["Quick-Commerce Provider<br/>FaultyProvider (Mock)<br/>Production Adapter"]
         QC -->|"504 Timeout After Charge"| UNK["RECONCILING_UNKNOWN<br/>(Zero Blind Retries -> Ops)"]
         QC -->|"Webhooks (Deduped)"| DB
-    endstateDiagram-v2
+    end
+```
+
+### Hybrid Persistence & Concurrency Design
+
+* **Relational Master State + Append-Only Ledger (`src/kitchenkernel/store.py`):** Household configuration (`households`, `cook_assignments`, `outbound_messages`) lives in mutable tables. Every cycle transition appends an immutable row (`CycleStarted`, `ProposalCreated`, `GuardBlocked`, `ApprovalVerified`, `OrderDispatched`, `CycleTerminated`) to `ledger_events`, locked by SQLite `BEFORE UPDATE` and `BEFORE DELETE` triggers. `replay_events()` deterministically rebuilds `CycleState` from event sequence `1..N`.
+* **Eliminating `SQLITE_BUSY` Lock-Upgrade Failures:** Python `sqlite3` defaults to `DEFERRED` transactions, acquiring a shared read lock first and throwing `SQLITE_BUSY` when concurrent threads attempt a lock upgrade. KitchenKernel enables `WAL` mode, sets `isolation_level=None`, and wraps writes in explicit `BEGIN IMMEDIATE` transactions alongside `PRIMARY KEY (tenant_id, idempotency_key)` on `order_executions`.
+
+---
+
+## 2. Cycle State Machine & Concurrency Protocol
+
+```mermaid
+stateDiagram-v2
     [*] --> STARTED
     STARTED --> PROPOSED: Guards + Catalog Repricing Pass
     STARTED --> ESCALATED_TO_HUMAN: Low ASR / Ambiguous SKU / Oscillation
@@ -50,7 +63,11 @@ flowchart TB
     APPROVAL_VERIFIED --> ORDER_CONFIRMED: Provider 200 Within Drift Cap
     APPROVAL_VERIFIED --> RECONCILING_UNKNOWN: 504 Timeout (Zero Blind Retries)
     RECONCILING_UNKNOWN --> ORDER_CONFIRMED: Late CONFIRMED Webhook
-    ORDER_CONFIRMED --> PARTIALLY_FULFILLED_REPLAN_NEEDED: Late Partial OOS WebhooksequenceDiagram
+    ORDER_CONFIRMED --> PARTIALLY_FULFILLED_REPLAN_NEEDED: Late Partial OOS Webhook
+```
+
+```mermaid
+sequenceDiagram
     autonumber
     participant T1 as Confirm Thread 1
     participant TN as Confirm Threads 2..64
@@ -74,6 +91,7 @@ flowchart TB
     QC-->>SQL: Webhook CONFIRMED -> ORDER_CONFIRMED
     QC-->>SQL: Duplicate CONFIRMED -> Ignored (Idempotent)
     QC-->>SQL: PARTIALLY_FULFILLED (missing bhindi) -> Flag Replan
+```
 
 ---
 
@@ -107,12 +125,32 @@ xychart-beta
     y-axis "Cost (paise)" 0 --> 5
     bar [1.18, 3.03, 1.98, 0.88, 2.02, 1.43]
     line [2.98, 2.89, 2.49, 1.11, 2.54, 1.32]
+```
+*(Bars: `google/gemini-2.5-flash-lite`; Line: `openai/gpt-4o-mini`.)*
+
+```mermaid
 xychart-beta
     title "Live Eval End-to-End Latency per Case (ms, incl. retries)"
     x-axis ["hing_dal", "pav_bhaji", "moongfali", "dhania", "unknown_sku", "clean_jain"]
     y-axis "Latency (ms)" 0 --> 6000
     bar [2477, 5240, 3508, 1636, 5910, 4041]
     line [5630, 5553, 4420, 1873, 4447, 2308]
+```
+*(Bars: `google/gemini-2.5-flash-lite`; Line: `openai/gpt-4o-mini`.)*
+
+### 3.2 Measured Local SQLite WAL Concurrency (`evals/bench_concurrency.py`)
+
+Measured reproducibly via `python evals/bench_concurrency.py` at `2026-12-05T16:39:48.439084+00:00` (Python `3.10.12`, local single-node SQLite WAL, `evals/latest_bench_results.json`):
+
+| Workload (Local Single-Node SQLite WAL) | Outcome / Throughput | `SQLITE_BUSY` Errors | p50 Latency | p95 Latency | p99 Latency |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| Confirm Burst (12 OS threads) | 1 placed / 11 blocked | 0 | 79.114 ms | 98.048 ms | 131.506 ms |
+| Confirm Burst (32 OS threads) | 1 placed / 31 blocked | 0 | 217.114 ms | 260.377 ms | 283.676 ms |
+| Confirm Burst (64 OS threads) | 1 placed / 63 blocked | 0 | 456.357 ms | 592.798 ms | 608.276 ms |
+| Ledger Append (500 events + triggers) | 53.9 writes/sec | 0 | 17.335 ms | 22.182 ms | 31.213 ms |
+| State Replay (50 events x 200) | Deterministic rebuild | 0 | 1.301 ms | 1.573 ms | 1.802 ms |
+
+*Benchmark qualification:* Measures single-node SQLite WAL concurrency correctness and local latency on development hardware (`WSL2`), not multi-node production load testing.
 
 ---
 
@@ -154,3 +192,66 @@ BEGIN;
 SELECT set_config('app.tenant_id', $1, true);  -- is_local = true (SET LOCAL)
 INSERT INTO order_executions (...) VALUES (...) ON CONFLICT (tenant_id, idempotency_key) DO NOTHING;
 COMMIT;
+```
+
+### Production Telemetry & SLO Contract
+
+| Metric Name | Type | Labels | Target Alert Condition |
+| :--- | :--- | :--- | :--- |
+| `kitchenkernel_reconcile_unknown_total` | Counter | `provider` | `> 1%` of orders over 15m (partner 504 spike) |
+| `kitchenkernel_duplicate_confirm_blocked_total` | Counter | `channel` | Verify `provider_orders_placed` ratio remains `1.0` |
+| `kitchenkernel_guard_blocks_total` | Counter | `guard`, `code` | Spike in `UNKNOWN_SKU_SEVERE_ALLERGY` (catalog drift) |
+| `kitchenkernel_planner_errors_total` | Counter | `model_id`, `error_type` | `> 5%` over 10m (trigger model circuit breaker) |
+| `kitchenkernel_cycle_llm_micro_paise` | Histogram | `model_id`, `terminal_status` | p99 `> 120,000` micro-paise (80% of ₹1.50 cap) |
+| `kitchenkernel_chef_coach_handoffs_total` | Counter | `reason_code`, `escalation_tier` | Track human-ops minutes per household-month |
+
+---
+
+## 6. Operational Boundaries & Known Limits
+
+* **Mocked commerce provider:** `FaultyQuickCommerceProvider` simulates `504` timeouts, surge fees, duplicate webhooks, and partial OOS; no live Blinkit/Zepto/Instamart credentials are connected.
+* **Two execution paths:** The FastAPI replay UI (`app.py`) and `pytest` suite run against a fresh temporary SQLite DB per scenario using `DeterministicFaultDouble` (no `OPENROUTER_API_KEY` required). Live OpenRouter calls run only via `evals/live_eval.py`.
+* **Static price catalog:** `src/kitchenkernel/catalog.py` holds a fixed Bengaluru reference price table rather than live store inventory APIs.
+* **Unvalidated cook-seam assumption:** Multi-household shared-cook WhatsApp usage is an operational hypothesis to validate against field data.
+* **No replay API authentication:** `/`, `/api/evals`, and `/api/replay/{scenario_id}` are unauthenticated demo endpoints.
+* **No production load benchmarks:** Multi-node PostgreSQL throughput and live partner latencies are not yet benchmarked.
+
+---
+
+## 7. Code Organization & Verification
+
+* `src/kitchenkernel/store.py` — `TenantScope` capability wrapper, `IngressRouter` (6h cook TTL quarantine), SQLite WAL `BEGIN IMMEDIATE` transactions, trigger-locked append-only ledger, and `replay_events()`.
+* `src/kitchenkernel/guards.py` — `CompoundAllergenDAG`, `OperatingManualGuard`, `ApprovalAndDriftGuard`, and `AgentGovernor`.
+* `src/kitchenkernel/catalog.py` — Static Bengaluru reference catalog and `reprice_cart_from_catalog()`.
+* `src/kitchenkernel/kernel.py` — `EveningCycleEngine`, `OpenRouterPlannerClient`, `DeterministicFaultDouble`, and `ChefCoachHandoffPacket`.
+* `src/kitchenkernel/reconciler.py` — `OrderReconciler` and `FaultyQuickCommerceProvider`.
+* `app.py` — FastAPI replay server and incident-replay UI.
+* `evals/live_eval.py`, `evals/bench_concurrency.py` — Live OpenRouter evaluation harness and local SQLite WAL contention benchmark.
+* `tests/test_invariants.py` — 9 concurrency, isolation, repricing, and crash-settlement invariant tests.
+* `ARCHITECTURE.md` & `docs/DESIGN_AND_VERIFICATION_REPORT.md` — 1-page trade-off brief and full verification report.
+
+### Setup & Commands
+
+* **Python:** `>=3.10` (`pyproject.toml`); `Dockerfile` uses `python:3.12-slim`.
+* **Environment Variables:** `OPENROUTER_API_KEY` is required **only** for `python evals/live_eval.py`.
+* **Static Checks & CI:** `mypy --strict` and `pytest` are configured in `pyproject.toml`. No external linter (e.g., Ruff) or GitHub Actions workflow is currently configured.
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"
+
+mypy --strict src tests app.py evals/live_eval.py evals/bench_concurrency.py
+pytest -v
+python evals/bench_concurrency.py
+
+# Incident Replay UI at [http://127.0.0.1:8000](http://127.0.0.1:8000) (no API key required)
+uvicorn app:app --reload
+
+# Docker
+docker build -t kitchenkernel .
+docker run --rm -p 8000:8000 kitchenkernel
+
+# Live OpenRouter Evaluation (optional)
+cp .env.example .env   # set OPENROUTER_API_KEY
+python evals/live_eval.py
+```
