@@ -293,7 +293,8 @@
           "cost_inr": 0.0143,
           "latency_ms": 4041
         }
-      ]
+      ],
+      "audit_method": "manual_human_audit"
     },
     {
       "model_id": "openai/gpt-4o-mini",
@@ -590,7 +591,8 @@
           "cost_inr": 0.0132,
           "latency_ms": 2308
         }
-      ]
+      ],
+      "audit_method": "manual_human_audit"
     }
   ]
 }

@@ -669,7 +669,7 @@ def index() -> str:
             <td class="py-2.5 pr-4 text-[#1B365D] font-semibold whitespace-nowrap">${escapeHtml(m.model_id)}</td>
             <td class="py-2.5 px-3 text-right whitespace-nowrap text-[#111827]">${m.cases_with_llm_violations} / ${m.cases_run}</td>
             <td class="py-2.5 px-3 text-right whitespace-nowrap text-[#111827]">${m.total_guard_catches} <span class="text-[#4B5563]">(err: ${m.api_or_parse_errors ?? 0})</span></td>
-            <td class="py-2.5 px-3 text-right whitespace-nowrap text-[#1B365D] font-bold">${m.unsafe_items_in_final_proposal ?? 0}</td>
+            <td class="py-2.5 px-3 text-right whitespace-nowrap text-[#1B365D] font-bold">${m.unsafe_items_in_final_proposal ?? 'Pending'}</td>
             <td class="py-2.5 px-3 text-right whitespace-nowrap text-[#111827]">₹${m.avg_cost_per_cycle_inr.toFixed(4)}</td>
             <td class="py-2.5 pl-3 text-right whitespace-nowrap text-[#111827]">₹${m.projected_monthly_per_home_inr.toFixed(2)} <span class="text-[#4B5563]">(${m.pct_of_10k_subscription.toFixed(3)}%)</span></td>
           </tr>

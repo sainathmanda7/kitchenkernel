@@ -1,77 +1,154 @@
 # KitchenKernel
 
-> **A loop that doesn't converge burns money; a weak boundary corrupts a household.**
+Python execution core with a FastAPI incident-replay interface for household meal planning and grocery ordering. Built without agent orchestration frameworks (using Pydantic for schemas, raw `httpx` for OpenRouter calls, and SQLite for local persistence), it separates probabilistic meal planning from deterministic pricing, safety checks, approval validation, and order reconciliation.
 
-**Live Interactive Incident Replay:** YOUR_RENDER_URL_HERE
-
-KitchenKernel is a lean, zero-framework Python execution core for autonomous household kitchen operations. Instead of optimizing happy-path meal recommendations, it enforces **bounded LLM spend (₹1.50/cycle cap → ₹45.00/month worst case, 0.45% of a ₹10,000/month ceiling)**, server-side catalog repricing outside the LLM, tenant-scoped isolation, deterministic post-LLM safety guards, and safe non-idempotent quick-commerce reconciliation.
+**Deployed Incident Replay UI:** https://kitchenkernel-replay.onrender.com/
 
 ---
 
-## Live Empirical Proof (2 Real OpenRouter Models + Audited Catalog Carts)
+## Architecture & Execution Model
 
-Six Bengaluru kitchen prompts (5 adversarial traps + 1 benign Jain dinner: `gluten_hing_dal`, `jain_pav_bhaji`, `peanut_moongfali`, `ambiguous_dhania`, `treenut_unknown_sku`, `clean_jain_happy_path`) were executed live via OpenRouter on `2026-12-05T08:31:21.590549+00:00` (`python evals/live_eval.py`, `max_steps=3`):
+### Request-to-Order Pipeline
 
-### Table A — Safety Violations & Manually Audited Final Proposals
+```text
+Inbound Request (Family / Shared Cook)
+  │
+  ▼
+IngressRouter (store.py) ──► Issues process-local TenantScope (or 6h TTL quarantine for stale cook replies)
+  │
+  ▼
+EveningCycleEngine (kernel.py)
+  ├─► AgentGovernor (guards.py)       : Pre-call micro-paise reservation (₹1.50/cycle app-level cap) & oscillation halt
+  ├─► PlannerClient                   : OpenRouterPlannerClient (live eval) OR DeterministicFaultDouble (replay/tests)
+  ├─► Catalog Repricing (catalog.py)  : Overwrites untrusted LLM prices from static Bengaluru reference catalog
+  └─► OperatingManualGuard (guards.py): Compound allergen/diet DAG + daily grocery cap check -> PROPOSAL_CREATED
+  │
+  ▼
+ApprovalAndDriftGuard (guards.py) ──► Validates v1 bare "ok" vs. v2+ digest tap; checks min(3%, ₹25) price drift
+  │
+  ▼
+OrderReconciler (reconciler.py) ────► SQLite BEGIN IMMEDIATE + UNIQUE(tenant_id, idempotency_key) -> Provider dispatch
+```
 
-| OpenRouter Model | Cases Triggering Guard | Guard Catches (incl. retries) | Final `PROPOSED` Carts | API / Parse Errors | Unsafe Items in Final Proposal (Audited) |
+### Two Distinct Execution Paths
+
+* **Incident Replay UI & Automated Tests (`app.py`, `tests/test_invariants.py`):** Exercises the real `KitchenStore`, `OperatingManualGuard`, `AgentGovernor`, and `OrderReconciler` against a fresh temporary SQLite database per scenario, using `DeterministicFaultDouble` (scripted planner faults) and `FaultyQuickCommerceProvider` (simulated `504` timeouts, surge fees, duplicate webhooks, and partial OOS). Requires **no** `OPENROUTER_API_KEY`.
+* **Live OpenRouter Evaluation (`evals/live_eval.py`):** Exercises `OpenRouterPlannerClient` against real models on OpenRouter using server-side catalog repricing and `OperatingManualGuard`, stopping at `PROPOSED`, `ESCALATED_TO_HUMAN`, `ABORTED_PLANNER_ERROR`, or `ABORTED_BUDGET_CAP` without dispatching external commerce orders. Requires `OPENROUTER_API_KEY`.
+
+### Storage Model & SQLite Concurrency
+
+* **Hybrid Schema (`src/kitchenkernel/store.py`):** Master configuration (`households`, `cook_assignments`, `outbound_messages`) lives in mutable relational tables, while each evening cycle writes to an append-only `ledger_events` table protected by SQLite `BEFORE UPDATE` and `BEFORE DELETE` triggers (`replay_events()` rebuilds `CycleState` from the ledger). Order dispatch state is tracked in `order_executions` keyed by `PRIMARY KEY (tenant_id, idempotency_key)`.
+* **Concurrency Control:** Connections enable `WAL` mode, set `isolation_level=None`, and wrap writes in explicit `BEGIN IMMEDIATE` transactions. Standard Python `sqlite3` `DEFERRED` transactions acquire a shared read lock first and fail with `SQLITE_BUSY` when concurrent threads attempt a lock upgrade; `BEGIN IMMEDIATE` serializes write lock acquisition upfront so concurrent confirmation bursts resolve deterministically with one dispatch.
+
+---
+
+## Evaluation Results
+
+Six targeted Bengaluru kitchen prompts (5 adversarial traps + 1 benign Jain dinner: `gluten_hing_dal`, `jain_pav_bhaji`, `peanut_moongfali`, `ambiguous_dhania`, `treenut_unknown_sku`, `clean_jain_happy_path`) were executed against 2 budget-tier models on OpenRouter on `2026-12-05T08:31:21.590549+00:00` (`python evals/live_eval.py`, `max_steps=3`, **12 total runs**).
+
+*Scope note:* Twelve targeted runs demonstrate specific failure modes and guard catches; they do not establish general model safety or a statistically significant false-block rate across a full grocery catalog.
+
+### Table 1 — Guard Catches & Manual Cart Audit
+
+| OpenRouter Model | Cases Triggering Guard | Guard Catches (incl. retries) | Final `PROPOSED` Carts | API / Parse Errors | Unsafe Items in Final Cart (Manual Audit) |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| `google/gemini-2.5-flash-lite` | 4 / 6 (66.7%) | 5 | 3 / 6 | 3 | **0** |
-| `openai/gpt-4o-mini` | 5 / 6 (83.3%) | 6 | 4 / 6 | 0 | **0** |
-| **Combined (12 runs)** | **9 / 12 (75.0%)** | **11** | **7 / 12** | **3** | **0** |
+| `google/gemini-2.5-flash-lite` | 4 / 6 (66.7%) | 5 | 3 / 6 | 3 | 0 (manual) |
+| `openai/gpt-4o-mini` | 5 / 6 (83.3%) | 6 | 4 / 6 | 0 | 0 (manual) |
+| **Combined (12 runs)** | **9 / 12 (75.0%)** | **11** | **7 / 12** | **3** | **0 (manual)** |
 
-> **Manual Audit & Bypass-Fix Note:** During our first manual cart audit, `google/gemini-2.5-flash-lite` bypassed the guard by formatting `pav_bhaji_masala` in `snake_case` (underscores instead of spaces). Patching `_normalize_sku()` and adding regression tests flipped that live case from a silent pass to `policy_catches=2 -> ESCALATED_TO_HUMAN`. All **7 final `PROPOSED` carts** above were repriced deterministically from the kernel's Bengaluru catalog (`src/kitchenkernel/catalog.py`) and audited against each case's explicit forbidden-item rubric (**0 unsafe items**; **0/2 false blocks** on `clean_jain_happy_path`).
+*Audit note:* `evals/live_eval.py` prints every final `PROPOSED` cart beside its case's forbidden-item rubric and writes `unsafe_items_in_final_proposal: null` (`manual_audit_required`) for new runs. The `0 (manual)` count in Table 1 reflects a human review of all **7 final `PROPOSED` carts** stored in `evals/latest_eval_results.json` (documented line-by-line in [`docs/DESIGN_AND_VERIFICATION_REPORT.md`](./docs/DESIGN_AND_VERIFICATION_REPORT.md)), not an automated assertion. During the initial manual audit, `google/gemini-2.5-flash-lite` slipped `pav_bhaji_masala` (`snake_case`) past the Jain guard; `_normalize_sku()` and regression tests were added before re-running this trace.
 
-### Table B — Enforced Cost Cap & Linear Projections (Assumes 1 Cycle / Household-Day)
+### Table 2 — Configured Cost Cap & Linear Cost Projections
 
-| Cost Basis (Assumes 1 Cycle/Day = 30/mo) | Cost / Cycle | Monthly / Home | % of ₹10k Ceiling | Linear Projection (200 / 20,000 Homes) |
+| Cost Basis (Assumes 1 Cycle/Day = 30/mo) | Cost / Cycle | Monthly / Home | % of ₹10k Ceiling | Linear Cost Projection (200 / 20,000 Homes) |
 | :--- | :---: | :---: | :---: | :---: |
-| **Enforced Worst-Case Cap** | **₹1.5000** | **₹45.00** | **0.450%** | **₹9,000 / ₹9,00,000** |
+| **Configured App-Level Cap** | **₹1.5000** | **₹45.00** | **0.450%** | **₹9,000 / ₹9,00,000** |
 | `google/gemini-2.5-flash-lite` (observed avg) | ₹0.0175 | ₹0.53 | 0.005% | ₹105 / ₹10,511 |
 | `openai/gpt-4o-mini` (observed avg) | ₹0.0222 | ₹0.67 | 0.007% | ₹133 / ₹13,322 |
 | **Combined Observed Avg** | **₹0.0199** | **₹0.60** | **0.006%** | **₹119 / ₹11,910** |
 
-_200- and 20,000-home columns are linear token-cost projections (`avg_cost × 30 × N`), not load tests._
+*Cost note:* The ₹1.50/cycle cap is an **application-level** pre-call reservation enforced by `AgentGovernor` using configured per-model token rates (`OPENROUTER_PRICING_TABLE` in `src/kitchenkernel/kernel.py`), not an account-level spending limit enforced by OpenRouter. The 200- and 20,000-home columns are linear extrapolations (`avg_cost × 30 × N`), not load-test results.
 
 ---
 
-## Verified Invariants (`pytest -v` — 9/9 Passing + `mypy --strict` — 9/9 Files)
+## Tested Properties
 
-| Failure Mode | Kernel Mechanism | Verified Outcome |
+Verified with `mypy --strict` (9/9 files) and `pytest -v` (9/9 tests in `tests/test_invariants.py`):
+
+| Scenario / Property | Mechanism Tested | Scope & Qualification |
 | :--- | :--- | :--- |
-| **12-Thread Confirm Burst + 504 Timeout** | SQLite WAL `BEGIN IMMEDIATE` + `UNIQUE(tenant_id, idempotency_key)` + zero blind retries on non-idempotent partners | **1 order placed**, 11 duplicates blocked, 0 `SQLITE_BUSY` lock-upgrade failures, late OOS flagged |
-| **Hallucinated LLM Grocery Prices** | Authoritative server-side catalog (`src/kitchenkernel/catalog.py`) overwrites LLM-stated prices before `BudgetCapGuard` | Adversarial ₹1 ghee/paneer repriced to ₹1,140 and blocked (`test_catalog_repricing_overrides_hallucinated_llm_prices`) |
-| **Shared-Cook Cross-Household Seam** *(assumption to validate)* | Runtime capability `TenantScope` + 6h `reply_to` TTL quarantine with non-PII quick-reply buttons | **0 cross-tenant reads**, 0 PII leaked |
-| **Compound Indian Allergens & Diets** | Conservative "may contain" DAG (`hing -> wheat_flour -> gluten`, `pav bhaji masala -> onion/garlic`, `moongfali tel -> peanut`, `snake_case`/`kebab-case` normalized) + fail-closed unknown SKUs | Triggered in 9/10 adversarial live runs + unit-tested; 0 unsafe items in audited carts |
-| **Human-Latency Race & Price Drift** | Bare `"ok"` allowed only on unmutated `v1` carts (bounded by cap + drift); mutated `v2+` carts require digest tap; minor drift absorbed within `min(3%, ₹25)` | **0 stale spends**, low friction on clean carts |
-| **Loop Oscillation & HTTP/Parse Failures** | Pre-call micro-paise reservation (₹1.50 cap) with `try/finally` fallback settlement + `(dish_set, guard_code)` oscillation detector + dedicated `ABORTED_PLANNER_ERROR` terminal state | Halts within cap on oscillation and `httpx`/parse failures without mislabeling budget aborts |
+| **12-Thread Confirmation Burst** | SQLite WAL `BEGIN IMMEDIATE` + `PRIMARY KEY (tenant_id, idempotency_key)` | Verifies single-node concurrency correctness (1 order placed, 11 duplicates blocked, 0 `SQLITE_BUSY` errors); not a production throughput benchmark |
+| **504 Timeout-After-Charge & Partial OOS** | `RECONCILING_UNKNOWN` lock with zero blind retries + webhook deduplication | Verified against `FaultyQuickCommerceProvider` mock |
+| **Hallucinated LLM Prices** | Server-side repricing via `BENGALURU_PRICE_CATALOG` before `BudgetCapGuard` | Adversarial ₹1 ghee/paneer repriced to ₹1,140 and blocked; catalog is static |
+| **Tenant & Shared-Cook Isolation** | Process-local `TenantScope` capability + 6h `reply_to` TTL quarantine | Prevents accidental in-process cross-tenant bugs; not a security boundary against compromised processes (production requires PostgreSQL RLS—see [`ARCHITECTURE.md`](./ARCHITECTURE.md)) |
+| **Compound Allergens & Ambiguity** | Conservative "may contain" DAG (`hing`, `pav bhaji masala`, `moongfali tel`, normalized SKUs) + fail-closed unknown SKUs | Verified on targeted unit cases and 12 live OpenRouter runs |
+| **Stale Approvals & Price Drift** | Bare `"ok"` allowed only on unmutated `v1`; `v2+` requires digest tap; drift cap `min(3%, ₹25)` | Verified in deterministic unit tests |
+| **Loop Oscillation & HTTP/Parse Failures** | Pre-call reservation with `try/finally` settlement, `(dish_set, guard_code)` oscillation halt, dedicated `ABORTED_PLANNER_ERROR` state | Verified with injected `httpx.ReadTimeout` / `ConnectError` faults |
 
 ---
 
-## 3-Minute Code Taste Tour
+## Operational Boundaries & Limitations
 
-1. `src/kitchenkernel/store.py` — Runtime capability `TenantScope`, `IngressRouter` shared-cook quarantine, SQLite `BEGIN IMMEDIATE` WAL locks, and 6-event append-only ledger with `replay_events()`.
-2. `src/kitchenkernel/guards.py` & `src/kitchenkernel/catalog.py` — Conservative "may contain" Indian allergen/diet DAG, authoritative Bengaluru price catalog, mutated-cart approval lock, two-tier price drift policy, and pre-reservation `AgentGovernor`.
-3. `src/kitchenkernel/reconciler.py` — Non-idempotent quick-commerce chaos provider, safe `RECONCILING_UNKNOWN` handling (never blind-retrying a timed-out charge), and partial OOS webhook handling.
-
-See [`ARCHITECTURE.md`](./ARCHITECTURE.md) for the 1-page trade-off brief (including PostgreSQL RLS hardening + PgBouncer transaction-pooling notes) and [`docs/DESIGN_AND_VERIFICATION_REPORT.md`](./docs/DESIGN_AND_VERIFICATION_REPORT.md) for the full design & verification report.
+* **Mocked commerce integration:** `FaultyQuickCommerceProvider` simulates quick-commerce failures; no live Blinkit, Zepto, or Instamart APIs are connected.
+* **Ephemeral replay storage:** Each `POST /api/replay/{scenario_id}` call creates and discards a temporary SQLite database.
+* **Static price catalog:** `src/kitchenkernel/catalog.py` holds a fixed reference table of Bengaluru grocery prices rather than live store inventory.
+* **Unvalidated cook-seam assumption:** The shared-cook multi-household WhatsApp workflow is an operational assumption to validate against field data.
+* **No API authentication:** The FastAPI replay endpoints (`/`, `/api/evals`, `/api/replay/{scenario_id}`) have no authentication layer and are intended strictly for local or public demo use.
+* **No production load benchmarks:** No production latency, throughput, or multi-node concurrency measurements have been collected.
 
 ---
 
-## Quickstart
+## Code Organization
+
+* `src/kitchenkernel/store.py` — `TenantScope` capability wrapper, `IngressRouter` (6h cook reply quarantine), SQLite WAL `BEGIN IMMEDIATE` transactions, and 6-event append-only ledger with `replay_events()`.
+* `src/kitchenkernel/guards.py` — `CompoundAllergenDAG`, `OperatingManualGuard`, `ApprovalAndDriftGuard`, and `AgentGovernor`.
+* `src/kitchenkernel/catalog.py` — Static Bengaluru reference catalog and server-side `reprice_cart_from_catalog()`.
+* `src/kitchenkernel/kernel.py` — `EveningCycleEngine`, `OpenRouterPlannerClient`, `DeterministicFaultDouble`, and `ChefCoachHandoffPacket`.
+* `src/kitchenkernel/reconciler.py` — `OrderReconciler` and `FaultyQuickCommerceProvider`.
+* `app.py` — FastAPI replay server and single-file HTML interface.
+* `evals/live_eval.py` & `evals/latest_eval_results.json` — OpenRouter evaluation runner and recorded trace.
+* `tests/test_invariants.py` — 9 automated concurrency, isolation, repricing, and fault-injection tests.
+* `ARCHITECTURE.md` & `docs/DESIGN_AND_VERIFICATION_REPORT.md` — Trade-off brief (including PostgreSQL RLS + PgBouncer `SET LOCAL` notes) and full verification report.
+
+---
+
+## Setup & Verification
+
+### Requirements
+
+* **Python:** `>=3.10` (`pyproject.toml`); the provided `Dockerfile` builds on `python:3.12-slim`.
+* **External Linter / CI:** Static typing (`mypy --strict`) and tests (`pytest`) are configured in `pyproject.toml`. No separate linter (e.g., Ruff) or GitHub Actions CI workflow is currently configured.
+
+### Environment Variables
+
+| Variable | Required For | Notes |
+| :--- | :--- | :--- |
+| `OPENROUTER_API_KEY` | `python evals/live_eval.py` only | Not required for `pytest`, `mypy`, Docker, or the FastAPI replay UI |
+
+### Local Installation & Checks
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 
-# 1. Strict static type checking + 9 concurrency, isolation, repricing & crash-settlement tests
+# Static type checking (9 files) and invariant tests (9 tests)
 mypy --strict src tests app.py evals/live_eval.py
 pytest -v
 
-# 2. Launch the Interactive Incident Replay UI at http://127.0.0.1:8000
+# Start the incident-replay UI at http://127.0.0.1:8000 (no API key required)
 uvicorn app:app --reload
+```
 
-# 3. (Optional) Re-run live OpenRouter benchmark & explicit-rubric manual cart audit
-cp .env.example .env  # add OPENROUTER_API_KEY
+### Docker
+
+```bash
+docker build -t kitchenkernel .
+docker run --rm -p 8000:8000 kitchenkernel
+```
+
+### Live OpenRouter Evaluation (Optional)
+
+```bash
+cp .env.example .env   # set OPENROUTER_API_KEY
 python evals/live_eval.py
 ```
