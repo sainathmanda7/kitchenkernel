@@ -1,0 +1,51 @@
+{
+  "generated_at_utc": "2026-12-05T16:39:48.439084+00:00",
+  "environment": {
+    "python_version": "3.10.12",
+    "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.35"
+  },
+  "ledger_writes": {
+    "events_written": 500,
+    "elapsed_sec": 9.272,
+    "writes_per_sec": 53.9,
+    "p50_ms": 17.335,
+    "p95_ms": 22.182,
+    "p99_ms": 31.213
+  },
+  "confirm_bursts": [
+    {
+      "threads": 12,
+      "orders_placed": 1,
+      "duplicates_blocked": 11,
+      "sqlite_busy_or_errors": 0,
+      "p50_ms": 79.114,
+      "p95_ms": 98.048,
+      "p99_ms": 131.506
+    },
+    {
+      "threads": 32,
+      "orders_placed": 1,
+      "duplicates_blocked": 31,
+      "sqlite_busy_or_errors": 0,
+      "p50_ms": 217.114,
+      "p95_ms": 260.377,
+      "p99_ms": 283.676
+    },
+    {
+      "threads": 64,
+      "orders_placed": 1,
+      "duplicates_blocked": 63,
+      "sqlite_busy_or_errors": 0,
+      "p50_ms": 456.357,
+      "p95_ms": 592.798,
+      "p99_ms": 608.276
+    }
+  ],
+  "ledger_replay": {
+    "events_replayed_per_call": 50,
+    "iterations": 200,
+    "p50_ms": 1.301,
+    "p95_ms": 1.573,
+    "p99_ms": 1.802
+  }
+}
