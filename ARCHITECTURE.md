@@ -26,5 +26,5 @@ This 1-page brief documents the deliberate engineering trade-offs behind Kitchen
 
 ## 5. Conscious Non-Goals (Scope Cuts)
 - **No WhatsApp / ASR / Payment Vendor SDKs:** Modeled as typed contracts and fault-injecting doubles so invariants are testable independently.
-- **No Agent Frameworks:** Raw `httpx` + `AgentGovernor` guarantees pre-call worst-case micro-paise reservation (`max_tokens=400`) and `try/finally` fallback settlement even on HTTP crashes (`test_http_crash_budget_settlement_and_fallback_cap`).
+- **No Agent Frameworks:** Raw `httpx` + `AgentGovernor` guarantees pre-call worst-case micro-paise reservation (`max_tokens=650`) and `try/finally` fallback settlement even on HTTP crashes (`test_http_crash_budget_settlement_and_fallback_cap`).
 - **No Fake "20,000-Household SQLite Load Claim":** SQLite validates multi-threaded locking correctness locally; 200- and 20,000-household figures are strictly linear cost projections assuming 1 cycle/household-day (30 cycles/month).

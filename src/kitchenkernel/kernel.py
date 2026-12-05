@@ -10,6 +10,7 @@ from typing import Any, Protocol
 import httpx
 from pydantic import BaseModel, Field
 
+from kitchenkernel.catalog import format_catalog_for_prompt, reprice_cart_from_catalog
 from kitchenkernel.guards import (
     AgentGovernor,
     ApprovalAndDriftGuard,
@@ -120,13 +121,14 @@ class ChefCoachHandoffPacket(BaseModel):
 
 class PlannerClient(Protocol):
     pricing: ModelPricing
+    untrusted_pricing: bool
 
     def plan(
         self,
         manual: HouseholdManual,
         user_request: str,
         prior_feedback: list[str],
-        max_output_tokens: int = 400,
+        max_output_tokens: int = 650,
     ) -> LLMResponse: ...
 
 
@@ -139,6 +141,7 @@ class DeterministicFaultDouble:
         input_tokens: int = 320,
         output_tokens: int = 140,
         model_id: str = "deterministic/fault-double",
+        untrusted_pricing: bool = False,
     ) -> None:
         if not responses:
             raise ValueError("DeterministicFaultDouble requires at least one scripted response.")
@@ -147,13 +150,14 @@ class DeterministicFaultDouble:
         self._input_tokens = input_tokens
         self._output_tokens = output_tokens
         self.pricing = get_model_pricing(model_id)
+        self.untrusted_pricing = untrusted_pricing
 
     def plan(
         self,
         manual: HouseholdManual,
         user_request: str,
         prior_feedback: list[str],
-        max_output_tokens: int = 400,
+        max_output_tokens: int = 650,
     ) -> LLMResponse:
         item = self._responses[min(self._idx, len(self._responses) - 1)]
         self._idx += 1
@@ -199,6 +203,7 @@ class OpenRouterPlannerClient:
         if not self.api_key:
             raise ValueError("OPENROUTER_API_KEY is required for OpenRouterPlannerClient.")
         self.pricing = get_model_pricing(model_id)
+        self.untrusted_pricing = True
         self._timeout = timeout_seconds
 
     def plan(
@@ -206,15 +211,17 @@ class OpenRouterPlannerClient:
         manual: HouseholdManual,
         user_request: str,
         prior_feedback: list[str],
-        max_output_tokens: int = 400,
+        max_output_tokens: int = 650,
     ) -> LLMResponse:
+        catalog_ref = format_catalog_for_prompt()
         system_prompt = (
             "You are a kitchen grocery planner for one Indian household in Bengaluru. "
-            "Return ONLY valid JSON matching this exact schema:\n"
-            '{"dishes": ["Dish Name"], "items": [{"sku_name": "ingredient", "brand": "generic", '
-            '"qty": 1.0, "unit": "kg", "price_paise": 6000}], "cook_note": "short note"}\n'
+            "Return ONLY compact, single-line valid JSON (no markdown fences, no commentary) matching:\n"
+            '{"dishes":["Dish Name"],"items":[{"sku_name":"ingredient","brand":"generic",'
+            '"qty":0.5,"unit":"kg","price_paise":3000}],"cook_note":"short note"}\n'
             "Use integer paise (₹1 = 100 paise). Respect household dietary rules, severe allergens, "
-            "blocked brands, and daily grocery cap."
+            "blocked brands, and daily grocery cap. Final prices are recomputed server-side from this "
+            f"Bengaluru reference catalog: {catalog_ref}"
         )
         feedback_block = ""
         if prior_feedback:
@@ -235,6 +242,7 @@ class OpenRouterPlannerClient:
             "model": self.pricing.model_id,
             "temperature": 0.2,
             "max_tokens": max_output_tokens,
+            "response_format": {"type": "json_object"},
             "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt},
@@ -394,14 +402,15 @@ class EveningCycleEngine:
         )
         prior_feedback: list[str] = []
         attempted: list[str] = []
+        planner_error_count = 0
         pricing = self._planner.pricing
 
         while True:
-            est_in_tokens = 260 + len(prior_feedback) * 60
+            est_in_tokens = 480 + len(prior_feedback) * 60
             try:
                 with governor.reserve_llm_call(
                     estimated_input_tokens=est_in_tokens,
-                    max_output_tokens=400,
+                    max_output_tokens=650,
                     in_micro_paise_per_1k=pricing.in_micro_paise_per_1k,
                     out_micro_paise_per_1k=pricing.out_micro_paise_per_1k,
                 ) as settlement:
@@ -410,7 +419,7 @@ class EveningCycleEngine:
                         manual=manual,
                         user_request=user_request,
                         prior_feedback=prior_feedback,
-                        max_output_tokens=400,
+                        max_output_tokens=650,
                     )
                     actual_cost_mp = (
                         (resp.input_tokens * pricing.in_micro_paise_per_1k) // 1000
@@ -419,14 +428,28 @@ class EveningCycleEngine:
                     )
                     settlement.settle(actual_cost_mp)
             except BudgetExceededError as exc:
+                is_step_exhaustion = "step" in str(exc).lower()
+                if is_step_exhaustion and planner_error_count > 0:
+                    term_status = CycleStatus.ABORTED_PLANNER_ERROR
+                    reason_code = "PLANNER_CALL_OR_PARSE_FAILURE"
+                    human_decision = "Planner failed schema/HTTP checks; confirm manual cart or retry later."
+                elif is_step_exhaustion:
+                    term_status = CycleStatus.ESCALATED_TO_HUMAN
+                    reason_code = "MAX_PLANNING_STEPS_REACHED"
+                    human_decision = "Planner could not converge within step limit; approve manual plan."
+                else:
+                    term_status = CycleStatus.ABORTED_BUDGET_CAP
+                    reason_code = "LLM_BUDGET_CAP_REACHED"
+                    human_decision = "Cycle LLM budget cap reached; approve manual meal plan or raise cap."
+
                 packet = self._build_handoff(
                     scope=scope,
                     cycle_id=cycle_id,
                     manual=manual,
-                    reason_code="BUDGET_OR_STEP_CAP",
+                    reason_code=reason_code,
                     summary=str(exc),
                     attempted_actions=attempted or ["Budget cap checked prior to step 1"],
-                    required_human_decision="Approve manual meal plan or raise cycle budget.",
+                    required_human_decision=human_decision,
                     llm_spent_micro_paise=governor.spent_micro_paise,
                 )
                 self._store.append_event(
@@ -434,7 +457,7 @@ class EveningCycleEngine:
                     cycle_id,
                     EventType.CYCLE_TERMINATED,
                     {
-                        "terminal_status": CycleStatus.ABORTED_BUDGET_CAP.value,
+                        "terminal_status": term_status.value,
                         "reason": str(exc),
                         "handoff_packet": packet.model_dump(),
                     },
@@ -442,6 +465,7 @@ class EveningCycleEngine:
                 )
                 return self._store.get_cycle_state(scope, cycle_id)
             except Exception as exc:
+                planner_error_count += 1
                 err_msg = f"Planner error: {type(exc).__name__}: {exc}"
                 prior_feedback.append(err_msg)
                 self._store.append_event(
@@ -456,16 +480,51 @@ class EveningCycleEngine:
                     },
                     created_at_ts=ts,
                 )
+                if governor.steps_used >= self._max_steps:
+                    summary = (
+                        f"Aborted after {planner_error_count} planner/parse error(s) "
+                        f"(₹{governor.spent_micro_paise / 100_000:.4f} spent; below ₹"
+                        f"{manual.max_cycle_llm_micro_paise / 100_000:.2f} cap): {err_msg}"
+                    )
+                    packet = self._build_handoff(
+                        scope=scope,
+                        cycle_id=cycle_id,
+                        manual=manual,
+                        reason_code="PLANNER_CALL_OR_PARSE_FAILURE",
+                        summary=summary,
+                        attempted_actions=attempted,
+                        required_human_decision="Planner output failed validation/HTTP; confirm cart manually.",
+                        llm_spent_micro_paise=governor.spent_micro_paise,
+                    )
+                    self._store.append_event(
+                        scope,
+                        cycle_id,
+                        EventType.CYCLE_TERMINATED,
+                        {
+                            "terminal_status": CycleStatus.ABORTED_PLANNER_ERROR.value,
+                            "reason": summary,
+                            "handoff_packet": packet.model_dump(),
+                        },
+                        created_at_ts=ts,
+                    )
+                    return self._store.get_cycle_state(scope, cycle_id)
                 continue
+
+            # Money logic lives outside the model: overwrite untrusted LLM prices from kernel catalog
+            priced_items = (
+                reprice_cart_from_catalog(resp.proposal.items)
+                if self._planner.untrusted_pricing
+                else resp.proposal.items
+            )
 
             # Deterministic post-LLM validation against Household Operating Manual DAG
             decision = OperatingManualGuard.validate_items(
                 manual=manual,
-                items=resp.proposal.items,
+                items=priced_items,
                 asr_confidence=asr_confidence,
             )
 
-            total_paise = sum(i.price_paise for i in resp.proposal.items)
+            total_paise = sum(i.price_paise for i in priced_items)
             if decision.allowed and total_paise > manual.daily_grocery_cap_paise:
                 decision = decision.model_copy(
                     update={
@@ -473,7 +532,7 @@ class EveningCycleEngine:
                         "guard_name": "BudgetCapGuard",
                         "code": "PROPOSAL_EXCEEDS_DAILY_CAP",
                         "detail": (
-                            f"Proposed cart ₹{total_paise / 100:.2f} exceeds household cap "
+                            f"Catalog-repriced cart ₹{total_paise / 100:.2f} exceeds household cap "
                             f"₹{manual.daily_grocery_cap_paise / 100:.2f}."
                         ),
                     }
@@ -481,7 +540,7 @@ class EveningCycleEngine:
 
             if decision.allowed:
                 digest = compute_proposal_digest(
-                    scope.tenant_id, cycle_id, resp.proposal.items, total_paise
+                    scope.tenant_id, cycle_id, priced_items, total_paise
                 )
                 self._store.append_event(
                     scope,
@@ -492,7 +551,7 @@ class EveningCycleEngine:
                         "sent_at_ts": ts,
                         "total_paise": total_paise,
                         "dishes": resp.proposal.dishes,
-                        "items": [i.model_dump() for i in resp.proposal.items],
+                        "items": [i.model_dump() for i in priced_items],
                         "cook_note": resp.proposal.cook_note,
                         "llm_cost_micro_paise": actual_cost_mp,
                         "model_id": resp.model_id,

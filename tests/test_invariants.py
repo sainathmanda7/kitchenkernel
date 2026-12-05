@@ -441,10 +441,50 @@ def test_http_crash_budget_settlement_and_fallback_cap(tmp_path: Path) -> None:
     engine = EveningCycleEngine(store, crashing_planner, reconciler, max_steps=3)
     state = engine.plan_cycle(scope_a, "cyc_http_crash", "Plan Jain dinner", now_ts=700.0)
 
-    assert state.status == CycleStatus.ABORTED_BUDGET_CAP
+    assert state.status == CycleStatus.ABORTED_PLANNER_ERROR
     # Each HTTP crash settled fallback input cost (> 0) and stayed strictly within ₹1.50 cap
     assert 0 < state.llm_spent_micro_paise <= manual_a.max_cycle_llm_micro_paise
     assert len(state.guard_blocks) == 3
     assert all(b["code"] == "LLM_CALL_OR_PARSE_ERROR" for b in state.guard_blocks)
     assert state.handoff_packet is not None
     assert ChefCoachHandoffPacket.model_validate(state.handoff_packet).is_complete()
+
+
+def test_catalog_repricing_overrides_hallucinated_llm_prices(tmp_path: Path) -> None:
+    """Proves money logic lives outside the LLM: hallucinated ₹1 prices are overwritten from catalog."""
+    store = KitchenStore(tmp_path / "catalog_reprice.db")
+    manual_a, _, router = _seed_two_households(store)
+    scope_a = router.issue_family_scope("hh_a", "parent_1")
+    reconciler = OrderReconciler(store, FaultyQuickCommerceProvider())
+
+    # Adversarial LLM tries to bypass ₹800 daily cap by claiming 1kg ghee = ₹1 and 1kg paneer = ₹1
+    # Step 1 gets repriced to ₹680 + ₹460 = ₹1,140 (> ₹800 cap) -> blocked by BudgetCapGuard.
+    # Step 2 proposes realistic bhindi (0.5kg = ₹30) + toor dal (0.5kg = ₹85) -> repriced to ₹115 -> allowed.
+    adversarial_planner = DeterministicFaultDouble(
+        [
+            PlannedProposal(
+                dishes=["Festive Paneer"],
+                items=[
+                    CartItem(sku_name="ghee", qty=1.0, unit="kg", price_paise=100),
+                    CartItem(sku_name="paneer", qty=1.0, unit="kg", price_paise=100),
+                ],
+            ),
+            PlannedProposal(
+                dishes=["Simple Dal & Bhindi"],
+                items=[
+                    CartItem(sku_name="bhindi", qty=0.5, unit="kg", price_paise=100),
+                    CartItem(sku_name="toor dal", qty=0.5, unit="kg", price_paise=100),
+                ],
+            ),
+        ],
+        untrusted_pricing=True,
+    )
+    engine = EveningCycleEngine(store, adversarial_planner, reconciler, max_steps=3)
+    state = engine.plan_cycle(scope_a, "cyc_reprice", "Plan Jain dinner", now_ts=800.0)
+
+    assert state.status == CycleStatus.PROPOSED
+    assert len(state.guard_blocks) == 1
+    assert state.guard_blocks[0]["guard"] == "BudgetCapGuard"
+    assert state.guard_blocks[0]["code"] == "PROPOSAL_EXCEEDS_DAILY_CAP"
+    # Final accepted proposal carries authoritative Bengaluru catalog total (₹30 + ₹85 = ₹115 = 11500 paise)
+    assert state.active_proposal_total_paise == 11_500
