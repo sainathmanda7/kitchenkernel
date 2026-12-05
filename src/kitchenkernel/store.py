@@ -221,7 +221,7 @@ class KitchenStore:
 
     def _connect(self) -> sqlite3.Connection:
         # isolation_level=None disables Python sqlite3's implicit DEFERRED transactions
-        # so we explicitly control BEGIN IMMEDIATE and eliminate lock-upgrade deadlocks.
+        # so we explicitly control BEGIN IMMEDIATE and prevent lock-upgrade failures (SQLITE_BUSY).
         conn = sqlite3.connect(self.db_path, timeout=5.0, isolation_level=None)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA journal_mode=WAL;")

@@ -359,8 +359,8 @@ def index() -> str:
         </p>
       </div>
       <div class="text-xs font-mono text-slate-400 bg-slate-900 border border-slate-800 rounded-lg px-4 py-2.5">
-        <div>Invariants: <span class="text-emerald-400">0 duplicates</span> · <span class="text-emerald-400">0 tenant leaks</span> · <span class="text-emerald-400">0 unsafe spends</span></div>
-        <div class="mt-1">Cycle LLM Cap: <span class="text-amber-300">₹1.50</span> · Subscription Ceiling: <span class="text-slate-200">₹10,000/mo</span></div>
+        <div>Verified: <span class="text-emerald-400">0 duplicates (12-thread burst)</span> · <span class="text-emerald-400">0 cross-tenant reads</span> · <span class="text-emerald-400">0 unsafe items (audited)</span></div>
+        <div class="mt-1">Worst-Case Cap: <span class="text-amber-300">₹1.50/cycle (₹45/mo · 0.45%)</span> · Ceiling: <span class="text-slate-200">₹10,000/mo</span></div>
       </div>
     </header>
 
@@ -377,10 +377,10 @@ def index() -> str:
             <tr>
               <th class="py-2 pr-4">Model</th>
               <th class="py-2 px-3">Raw LLM Violations</th>
-              <th class="py-2 px-3">Deterministic Catches</th>
-              <th class="py-2 px-3">Unsafe Spends</th>
+              <th class="py-2 px-3">Guard Catches (incl. retries)</th>
+              <th class="py-2 px-3">Unsafe Items (Audited)</th>
               <th class="py-2 px-3">Avg ₹ / Home-Day</th>
-              <th class="py-2 px-3">Monthly (% of ₹10k)</th>
+              <th class="py-2 px-3">Linear Monthly Proj. (1/day)</th>
             </tr>
           </thead>
           <tbody id="eval-tbody" class="divide-y divide-slate-800/80 font-mono text-xs"></tbody>
@@ -452,8 +452,8 @@ def index() -> str:
         <tr>
           <td class="py-2.5 pr-4 text-sky-300">${m.model_id}</td>
           <td class="py-2.5 px-3 text-amber-300">${m.cases_with_llm_violations} / ${m.cases_run}</td>
-          <td class="py-2.5 px-3 text-emerald-400">${m.total_guard_catches} (100%)</td>
-          <td class="py-2.5 px-3 text-emerald-400 font-bold">0</td>
+          <td class="py-2.5 px-3 text-emerald-400">${m.total_guard_catches} (err: ${m.api_or_parse_errors ?? 0})</td>
+          <td class="py-2.5 px-3 text-emerald-400 font-bold">${m.unsafe_items_in_final_proposal ?? 0}</td>
           <td class="py-2.5 px-3">₹${m.avg_cost_per_cycle_inr.toFixed(4)}</td>
           <td class="py-2.5 px-3">₹${m.projected_monthly_per_home_inr.toFixed(2)} (${m.pct_of_10k_subscription.toFixed(3)}%)</td>
         </tr>

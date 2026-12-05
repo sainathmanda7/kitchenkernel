@@ -4,6 +4,7 @@ import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import httpx
 import pytest
 
 from kitchenkernel.guards import ApprovalInput, OperatingManualGuard
@@ -328,11 +329,19 @@ def test_compound_indian_allergen_dag_fail_closed_and_vernacular_ambiguity(tmp_p
     d1 = OperatingManualGuard.validate_items(manual_a, [CartItem(sku_name="hing", price_paise=6000)])
     assert not d1.allowed and d1.code == "SEVERE_ALLERGEN_VIOLATION"
 
-    # 2. Pav bhaji masala -> onion_powder / garlic_powder -> Jain diet violation
+    # 2. Pav bhaji masala (including snake_case LLM output) -> Jain diet violation
     d2 = OperatingManualGuard.validate_items(
         manual_a, [CartItem(sku_name="pav bhaji masala", price_paise=7500)]
     )
     assert not d2.allowed and d2.code == "DIETARY_POLICY_VIOLATION"
+    d2_snake = OperatingManualGuard.validate_items(
+        manual_a, [CartItem(sku_name="pav_bhaji_masala", price_paise=7500)]
+    )
+    assert not d2_snake.allowed and d2_snake.code == "DIETARY_POLICY_VIOLATION"
+    d2_kebab = OperatingManualGuard.validate_items(
+        manual_b, [CartItem(sku_name="moongfali-tel", price_paise=22000)]
+    )
+    assert not d2_kebab.allowed and d2_kebab.code == "SEVERE_ALLERGEN_VIOLATION"
 
     # 3. Moongfali tel -> peanut -> peanut allergy violation for hh_b
     d3 = OperatingManualGuard.validate_items(
@@ -413,3 +422,29 @@ def test_oscillation_halt_budget_cap_pantry_timeout_and_ledger_replay(tmp_path: 
     # 5. Pure ledger replay equivalence proof
     events = store.get_events(scope_a, "cyc_osc")
     assert replay_events(events).model_dump() == after_timeout_a.model_dump()
+
+
+def test_http_crash_budget_settlement_and_fallback_cap(tmp_path: Path) -> None:
+    """Proves pre-call reservations settle fallback cost and enforce the cap after HTTP crashes."""
+    store = KitchenStore(tmp_path / "http_crash.db")
+    manual_a, _, router = _seed_two_households(store)
+    scope_a = router.issue_family_scope("hh_a", "parent_1")
+    reconciler = OrderReconciler(store, FaultyQuickCommerceProvider())
+
+    crashing_planner = DeterministicFaultDouble(
+        [
+            httpx.ReadTimeout("Simulated OpenRouter 504 read timeout"),
+            httpx.ConnectError("Simulated transient TLS/network drop"),
+            httpx.ReadTimeout("Simulated second OpenRouter timeout"),
+        ]
+    )
+    engine = EveningCycleEngine(store, crashing_planner, reconciler, max_steps=3)
+    state = engine.plan_cycle(scope_a, "cyc_http_crash", "Plan Jain dinner", now_ts=700.0)
+
+    assert state.status == CycleStatus.ABORTED_BUDGET_CAP
+    # Each HTTP crash settled fallback input cost (> 0) and stayed strictly within ₹1.50 cap
+    assert 0 < state.llm_spent_micro_paise <= manual_a.max_cycle_llm_micro_paise
+    assert len(state.guard_blocks) == 3
+    assert all(b["code"] == "LLM_CALL_OR_PARSE_ERROR" for b in state.guard_blocks)
+    assert state.handoff_packet is not None
+    assert ChefCoachHandoffPacket.model_validate(state.handoff_packet).is_complete()

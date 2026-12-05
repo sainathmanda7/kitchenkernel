@@ -56,6 +56,9 @@ _CANONICAL_ALIAS_MAP: dict[str, str] = {
     "rava": "semolina",
     "dalia": "wheat_flour",
     "wheat": "wheat_flour",
+    "pav": "wheat_flour",
+    "ladi pav": "wheat_flour",
+    "bread": "wheat_flour",
     "paneer": "paneer",
     "milk": "milk",
     "dahi": "curd",
@@ -101,7 +104,8 @@ _CANONICAL_ALIAS_MAP: dict[str, str] = {
     "pure jain hing": "pure_asafoetida_resin",
 }
 
-# Directed graph: compound ingredient -> sub-ingredients
+# Directed graph: conservative 'may contain' composition rules (brand formulas vary;
+# e.g. not every pav bhaji masala contains onion/garlic, so the guard fails safe).
 _COMPOSITION_DAG: dict[str, tuple[str, ...]] = {
     "compounded_hing": ("pure_asafoetida_resin", "wheat_flour"),
     "pav_bhaji_masala": ("onion_powder", "garlic_powder", "coriander_powder", "chilli"),
@@ -173,9 +177,14 @@ _SORTED_ALIASES: tuple[str, ...] = tuple(
 )
 
 
+def _normalize_sku(raw_name: str) -> str:
+    cleaned = re.sub(r"[_\-/]+", " ", raw_name.lower())
+    return " ".join(cleaned.strip().split())
+
+
 def resolve_ingredient_tags(raw_name: str) -> tuple[bool, frozenset[str], list[str]]:
     """Expand an ingredient through the DAG. Returns (is_known, tags, trace_path)."""
-    normalized = " ".join(raw_name.lower().strip().split())
+    normalized = _normalize_sku(raw_name)
     canonical = _CANONICAL_ALIAS_MAP.get(normalized)
     if canonical is None:
         # Match longest known alias on word boundaries (e.g. "Everest Pav Bhaji Masala")
@@ -228,7 +237,7 @@ class OperatingManualGuard:
         blocked_brands = {b.lower().strip() for b in manual.blocked_brands}
 
         for item in items:
-            norm_sku = " ".join(item.sku_name.lower().strip().split())
+            norm_sku = _normalize_sku(item.sku_name)
 
             # 1. Ambiguous regional/vernacular term check (independent of ASR confidence)
             if norm_sku in _AMBIGUOUS_VERNACULAR_TERMS:
