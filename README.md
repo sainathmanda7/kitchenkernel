@@ -5,6 +5,9 @@ Deterministic Python execution core with a FastAPI incident-replay interface for
 **Deployed Incident Replay UI:** [https://kitchenkernel-replay.onrender.com/](https://kitchenkernel-replay.onrender.com/)
 
 ---
+**DEMO HERE:** [CLICK HERE](https://drive.google.com/file/d/1cma4Nx4bpWC_hU7QhV9aqCfFmJuJwMjW/view?usp=drive_link)
+
+
 
 ## 1. System Architecture & Trust Boundaries
 
